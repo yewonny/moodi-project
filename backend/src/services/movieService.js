@@ -6,6 +6,17 @@ const GENRE_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 
 const imageUrl = (path, size = 'w500') => path ? `${IMAGE_BASE_URL}/${size}${path}` : null;
 const yearFrom = (date) => date && /^\d{4}/.test(date) ? Number(date.slice(0, 4)) : null;
+const displayProviderName = (name) => {
+  const normalized = (name || '').trim().toLowerCase();
+  if (normalized.startsWith('netflix')) return normalized.includes('ads') ? '넷플릭스 (광고형 요금제)' : '넷플릭스';
+  if (normalized === 'wavve') return '웨이브';
+  if (normalized === 'watcha') return '왓챠';
+  if (normalized === 'tving') return '티빙';
+  if (normalized.includes('disney')) return '디즈니 플러스';
+  if (normalized.includes('coupang')) return '쿠팡플레이';
+  if (normalized.startsWith('apple tv')) return '애플티비';
+  return name || null;
+};
 
 const normalizeMovie = (movie, genreMap = new Map()) => ({
   id: movie.id,
@@ -29,7 +40,8 @@ const normalizeMovie = (movie, genreMap = new Map()) => ({
 
 const normalizeProvider = (provider) => ({
   providerId: provider.provider_id,
-  providerName: provider.provider_name,
+  providerName: displayProviderName(provider.provider_name),
+  originalProviderName: provider.provider_name || null,
   logoPath: provider.logo_path || null,
   logoUrl: imageUrl(provider.logo_path, 'w92'),
   displayPriority: Number.isFinite(provider.display_priority) ? provider.display_priority : null,

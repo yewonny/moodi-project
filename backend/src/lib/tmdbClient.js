@@ -4,7 +4,7 @@ const API_BASE_URL = 'https://api.themoviedb.org/3';
 const DEFAULT_TIMEOUT_MS = 8000;
 
 export function createTmdbClient({
-  token = process.env.TMDB_API_TOKEN,
+  token = process.env.TMDB_ACCESS_TOKEN,
   fetchImpl = globalThis.fetch,
   timeoutMs = Number(process.env.TMDB_TIMEOUT_MS) || DEFAULT_TIMEOUT_MS,
 } = {}) {
