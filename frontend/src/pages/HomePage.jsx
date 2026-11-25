@@ -1,14 +1,18 @@
 import { Link } from 'react-router-dom';
+import { useEffect, useState } from 'react';
 import Button from '../components/ui/Button';
 import Icon from '../components/ui/Icons';
 import PageHeading from '../components/ui/PageHeading';
 import { useApp } from '../state/AppContext';
-import { movies } from '../data/movies';
 import MovieCard from '../components/ui/MovieCard';
+import { movieApi } from '../services/movieApi';
+import { toMovie } from '../data/movieAdapter';
 
 export default function HomePage() {
-  const { recommendationIds } = useApp();
-  const featured = (recommendationIds.length ? recommendationIds.map((id) => movies.find((movie) => movie.id === id)).filter(Boolean) : movies.slice(0, 3));
+  const [featured, setFeatured] = useState([]);
+  const [status, setStatus] = useState('loading');
+  const [error, setError] = useState('');
+  useEffect(() => { let active = true; movieApi.popular().then((data) => { if (active) { setFeatured((data.results || []).map(toMovie)); setStatus('ready'); } }).catch((reason) => { if (active) { setError(reason.message); setStatus('error'); } }); return () => { active = false; }; }, []);
   return <main>
     <section className="home-hero">
       <div className="hero-orb orb-one"/><div className="hero-orb orb-two"/>
@@ -37,7 +41,7 @@ export default function HomePage() {
 
     <section className="section home-picks page-container">
       <div className="section-heading"><div><p className="eyebrow">A LITTLE INSPIRATION</p><h2>지금 많이 찾는 <span>무디 픽</span></h2></div><Link className="text-link" to="/results">추천 더 보기 <Icon name="arrow" size={16}/></Link></div>
-      <div className="movie-grid">{featured.map((movie, index) => <MovieCard movie={movie} rank={index + 1} key={movie.id}/>)}</div>
+      {status === 'loading' && <p className="async-message">영화 정보를 불러오고 있어요…</p>}{status === 'error' && <p className="async-message" role="alert">{error}</p>}{status === 'ready' && (featured.length ? <div className="movie-grid">{featured.map((movie, index) => <MovieCard movie={movie} rank={index + 1} key={movie.id}/>)}</div> : <p className="async-message">지금 표시할 영화가 없어요.</p>)}
     </section>
     <section className="home-bottom-cta"><p className="eyebrow">YOUR NEXT MOVIE IS WAITING</p><h2>오늘의 기분을<br/><span>영화로 만나보세요.</span></h2><Button to="/taste" variant="light">추천 시작하기 <Icon name="arrow" size={18}/></Button></section>
   </main>;

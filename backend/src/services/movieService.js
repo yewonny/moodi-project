@@ -3,6 +3,17 @@ import { tmdbClient } from '../lib/tmdbClient.js';
 
 const IMAGE_BASE_URL = 'https://image.tmdb.org/t/p';
 const GENRE_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const PROVIDER_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const MOOD_GENRES = {
+  '웃긴 영화': [35], '감동적인 영화': [18], '가볍게 보기': [35, 16, 10751],
+  '깊게 몰입하기': [18, 9648, 53], '설레는 영화': [10749], '짜릿한 영화': [28, 53, 12],
+  '현실적인 이야기': [18, 80], '상상력 가득한 이야기': [14, 878, 12, 16],
+  '혼자 조용히': [18, 99], '함께 즐겁게': [35, 10751, 16],
+};
+const PLATFORM_ALIASES = {
+  '넷플릭스': ['netflix'], '왓챠': ['watcha'], '티빙': ['tving'], '웨이브': ['wavve'],
+  '디즈니 플러스': ['disney'], '쿠팡플레이': ['coupang'], '애플티비': ['apple tv'],
+};
 
 const imageUrl = (path, size = 'w500') => path ? `${IMAGE_BASE_URL}/${size}${path}` : null;
 const yearFrom = (date) => date && /^\d{4}/.test(date) ? Number(date.slice(0, 4)) : null;
@@ -87,6 +98,7 @@ function normalizeAvailability(payload) {
 
 export function createMovieService(client = tmdbClient) {
   let genreCache = null;
+  let providerCache = null;
 
   async function loadGenres() {
     if (genreCache && Date.now() - genreCache.cachedAt < GENRE_CACHE_TTL_MS) return genreCache.map;
@@ -154,5 +166,113 @@ export function createMovieService(client = tmdbClient) {
     };
   }
 
-  return { searchMovies, getMovieDetails };
+  async function loadProviders() {
+    if (providerCache && Date.now() - providerCache.cachedAt < PROVIDER_CACHE_TTL_MS) return providerCache.providers;
+    const result = await client.getWatchProviderCatalog();
+    const providers = (result.results || []).map((provider) => ({ id: provider.provider_id, name: provider.provider_name }));
+    providerCache = { cachedAt: Date.now(), providers };
+    return providers;
+  }
+
+  async function hydrateCandidates(candidates, { limit = 3, platforms = [], runtime = 'any', relaxRuntime = false, requireKrAvailability = false, excludeIds = [] } = {}) {
+    const requested = new Set(platforms);
+    const availableProviders = requested.size ? await loadProviders() : [];
+    const providerIds = availableProviders.filter((provider) => [...requested].some((selected) =>
+      (PLATFORM_ALIASES[selected] || []).some((alias) => provider.name.toLowerCase().includes(alias))
+    )).map((provider) => provider.id);
+    const missingPlatforms = [...requested].filter((selected) => !availableProviders.some((provider) =>
+      (PLATFORM_ALIASES[selected] || []).some((alias) => provider.name.toLowerCase().includes(alias))
+    ));
+    if (requested.size && !providerIds.length) return { results: [], missingPlatforms };
+
+    const results = [];
+    const seen = new Set(excludeIds.map(Number));
+    for (let offset = 0; offset < candidates.length && results.length < limit; offset += 4) {
+      const batch = candidates.slice(offset, offset + 4);
+      const details = await Promise.allSettled(batch.map((movie) => getMovieDetails(movie.id)));
+      for (const result of details) {
+        if (result.status !== 'fulfilled') continue;
+        const movie = result.value.data;
+        if (seen.has(Number(movie.id))) continue;
+        if (!relaxRuntime && runtime !== 'any' && movie.runtime) {
+          if (runtime === 'under90' && movie.runtime > 90) continue;
+          if (runtime === '90to120' && (movie.runtime <= 90 || movie.runtime > 120)) continue;
+          if (runtime === 'over120' && movie.runtime <= 120) continue;
+        } else if (!relaxRuntime && runtime !== 'any' && !movie.runtime) continue;
+        if (requested.size && !movie.watchProviders.providers.some((provider) => providerIds.includes(provider.providerId))) continue;
+        if (requireKrAvailability && !movie.watchProviders.available) continue;
+        seen.add(Number(movie.id));
+        results.push(movie);
+        if (results.length >= limit) break;
+      }
+    }
+    return { results, missingPlatforms };
+  }
+
+  async function getPopularMovies(limit = 3) {
+    const response = await client.discoverMovies({ sort_by: 'popularity.desc', page: 1, 'vote_count.gte': 20 });
+    const hydrated = await hydrateCandidates(response.results || [], { limit });
+    return { data: { results: hydrated.results }, meta: { source: 'tmdb', region: 'KR', warnings: [] } };
+  }
+
+  async function getSimilarMovies(id, limit = 3) {
+    const response = await client.getSimilarMovies(id, 1);
+    const hydrated = await hydrateCandidates(response.results || [], { limit });
+    return { data: { results: hydrated.results }, meta: { source: 'tmdb', region: 'KR', warnings: [] } };
+  }
+
+  async function getRecommendations(criteria = {}) {
+    const moods = Array.isArray(criteria.moods) ? criteria.moods : [];
+    const genreIds = [...new Set(moods.flatMap((mood) => MOOD_GENRES[mood] || []))];
+    const runtime = criteria.runtime || 'any';
+    const discoverParams = { sort_by: 'popularity.desc', page: 1, 'vote_count.gte': 10 };
+    if (genreIds.length) discoverParams.with_genres = genreIds.join('|');
+    if (criteria.releaseYear) discoverParams.primary_release_year = Number(criteria.releaseYear);
+    const pages = await Promise.all([1, 2, 3].map((page) => client.discoverMovies({ ...discoverParams, page })));
+    const pool = pages.flatMap((page) => page.results || []);
+    const ranked = pool.map((candidate) => {
+      const candidateGenres = new Set(candidate.genre_ids || []);
+      const matchedMoods = moods.filter((mood) => (MOOD_GENRES[mood] || []).some((genreId) => candidateGenres.has(genreId)));
+      return { candidate, matchedMoods, matchCount: matchedMoods.length };
+    });
+    const scoreTiers = [...new Set(ranked.map((item) => item.matchCount))].sort((a, b) => b - a);
+    let results = [];
+    let missingPlatforms = [];
+    let bestMoodMatchCount = null;
+    for (const score of scoreTiers) {
+      const tier = ranked.filter((item) => item.matchCount === score);
+      const hydrated = await hydrateCandidates(tier.map((item) => item.candidate), {
+        limit: 3,
+        platforms: criteria.relaxConditions ? [] : (criteria.platforms || []),
+        runtime,
+        relaxRuntime: criteria.relaxConditions === true,
+        requireKrAvailability: true,
+        excludeIds: criteria.excludeIds || [],
+      });
+      missingPlatforms = hydrated.missingPlatforms;
+      if (hydrated.results.length) {
+        bestMoodMatchCount = score;
+        results = hydrated.results.map((movie) => {
+          const matched = tier.find(({ candidate }) => Number(candidate.id) === Number(movie.id));
+          return { ...movie, matchedMoods: matched?.matchedMoods || [], moodMatchCount: score, moodMatchTotal: moods.length };
+        });
+        break;
+      }
+    }
+    let warnings = [];
+    if (missingPlatforms.length) warnings.push('selected_platform_unavailable_in_tmdb_catalog');
+    if (criteria.relaxConditions) warnings.push('runtime_and_platform_conditions_relaxed');
+    if (!criteria.relaxConditions && criteria.relaxRuntime && runtime !== 'any') {
+      const relaxed = await hydrateCandidates(pool, { limit: 3, platforms: criteria.platforms || [], runtime, relaxRuntime: true, requireKrAvailability: true, excludeIds: criteria.excludeIds || [] });
+      results = relaxed.results;
+      warnings.push('runtime_constraint_relaxed');
+    }
+    const shortage = results.length < 3;
+    const shortageReason = !shortage ? null : bestMoodMatchCount === null
+      ? 'insufficient_korean_availability'
+      : 'fewer_movies_at_best_mood_match';
+    return { data: { results, requestedCount: 3, shortage, conditionsRelaxed: criteria.relaxConditions === true, koreanAvailabilityRequired: true, bestMoodMatchCount, shortageReason, missingPlatforms }, meta: { source: 'tmdb', region: 'KR', warnings } };
+  }
+
+  return { searchMovies, getMovieDetails, getPopularMovies, getSimilarMovies, getRecommendations };
 }

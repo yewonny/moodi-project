@@ -1,5 +1,6 @@
 import { createContext, useContext, useMemo, useState } from 'react';
-import { movies } from '../data/movies';
+import { movieApi } from '../services/movieApi';
+import { toMovie } from '../data/movieAdapter';
 
 const AppContext = createContext(null);
 const read = (key, fallback) => {
@@ -11,6 +12,7 @@ export function AppProvider({ children }) {
   const [savedIds, setSavedIds] = useState(() => read('moodi-saved', []));
   const [preferences, setPreferences] = useState(() => read('moodi-preferences', {}));
   const [recommendationIds, setRecommendationIds] = useState(() => read('moodi-current-results', []));
+  const [recommendationMeta, setRecommendationMeta] = useState(() => read('moodi-current-results-meta', {}));
 
   const savePreferences = (value) => {
     setPreferences(value);
@@ -21,31 +23,27 @@ export function AppProvider({ children }) {
     localStorage.setItem('moodi-saved', JSON.stringify(next));
     return next;
   });
-  const generateRecommendations = (relaxed = false, criteria = preferences) => {
-    const selectedMoods = criteria.moods || [];
-    const selectedPlatforms = criteria.platforms || [];
-    const runtime = criteria.runtime || 'any';
-    let pool = movies.filter((movie) => {
-      const moodMatch = !selectedMoods.length || movie.mood.some((mood) => selectedMoods.includes(mood));
-      const platformMatch = !selectedPlatforms.length || movie.platforms.some((platform) => selectedPlatforms.includes(platform));
-      const runtimeMatch = runtime === 'any' || (runtime === 'under90' ? movie.runtime <= 90 : runtime === '90to120' ? movie.runtime > 90 && movie.runtime <= 120 : movie.runtime > 120);
-      return moodMatch && platformMatch && (relaxed || runtimeMatch);
-    });
-    pool = pool.sort((a, b) => {
-      const score = (movie) => movie.mood.filter((mood) => selectedMoods.includes(mood)).length;
-      return score(b) - score(a) || b.rating - a.rating;
-    });
+  const generateRecommendations = async (relaxRuntime = false, criteria = preferences) => {
     const history = read('moodi-recommendation-history', []);
-    const unseen = pool.filter((movie) => !history.includes(movie.id));
-    if (unseen.length >= 3) pool = unseen;
-    const result = pool.slice(0, 3).map((movie) => movie.id);
-    setRecommendationIds(result);
-    localStorage.setItem('moodi-current-results', JSON.stringify(result));
-    localStorage.setItem('moodi-recommendation-history', JSON.stringify([...history, ...result].slice(-movies.length)));
-    return result;
+    const response = await movieApi.recommend({ moods: criteria.moods || [], platforms: criteria.platforms || [], runtime: criteria.runtime || 'any', relaxRuntime, relaxConditions: criteria.relaxConditions === true, excludeIds: criteria.excludeIds || history });
+    const results = (response.results || []).map(toMovie);
+    const ids = results.map((movie) => movie.id);
+    const meta = {
+      shortage: response.shortage || results.length < 3,
+      shortageReason: response.shortageReason || null,
+      bestMoodMatchCount: response.bestMoodMatchCount ?? null,
+      missingPlatforms: response.missingPlatforms || [],
+      matchDetails: results.map(({ id, matchedMoods, moodMatchCount, moodMatchTotal }) => ({ id, matchedMoods, moodMatchCount, moodMatchTotal })),
+    };
+    setRecommendationIds(ids);
+    setRecommendationMeta(meta);
+    localStorage.setItem('moodi-current-results', JSON.stringify(ids));
+    localStorage.setItem('moodi-current-results-meta', JSON.stringify(meta));
+    localStorage.setItem('moodi-recommendation-history', JSON.stringify([...history, ...ids].slice(-100)));
+    return { results, ...meta };
   };
 
-  const value = useMemo(() => ({ savedIds, preferences, recommendationIds, savePreferences, toggleSaved, generateRecommendations }), [savedIds, preferences, recommendationIds]);
+  const value = useMemo(() => ({ savedIds, preferences, recommendationIds, recommendationMeta, savePreferences, toggleSaved, generateRecommendations }), [savedIds, preferences, recommendationIds, recommendationMeta]);
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 }
 

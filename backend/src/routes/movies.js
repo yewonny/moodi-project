@@ -21,6 +21,26 @@ export function createMovieRouter(movieService = createMovieService()) {
     res.json(await movieService.searchMovies(query, page));
   }));
 
+  router.get('/popular', asyncHandler(async (req, res) => {
+    res.json(await movieService.getPopularMovies(3));
+  }));
+
+  router.post('/recommendations', asyncHandler(async (req, res) => {
+    const body = req.body || {};
+    const allowedPlatforms = ['넷플릭스', '왓챠', '티빙', '웨이브', '디즈니 플러스', '쿠팡플레이', '애플티비'];
+    const platforms = Array.isArray(body.platforms) ? body.platforms.filter((item) => allowedPlatforms.includes(item)) : [];
+    const moods = Array.isArray(body.moods) ? body.moods.filter((item) => typeof item === 'string').slice(0, 10) : [];
+    const runtimeOptions = ['under90', '90to120', 'over120', 'any'];
+    const runtime = runtimeOptions.includes(body.runtime) ? body.runtime : 'any';
+    const excludeIds = Array.isArray(body.excludeIds) ? body.excludeIds.filter((id) => /^\d+$/.test(String(id))).map(Number).slice(0, 100) : [];
+    res.json(await movieService.getRecommendations({ moods, platforms, runtime, relaxRuntime: body.relaxRuntime === true, relaxConditions: body.relaxConditions === true, excludeIds }));
+  }));
+
+  router.get('/:movieId/similar', asyncHandler(async (req, res) => {
+    if (!/^\d+$/.test(req.params.movieId) || Number(req.params.movieId) < 1) throw new ApiError(400, 'INVALID_MOVIE_ID', 'movieId는 양의 정수여야 합니다.');
+    res.json(await movieService.getSimilarMovies(Number(req.params.movieId), 3));
+  }));
+
   router.get('/:movieId', asyncHandler(async (req, res) => {
     if (!/^\d+$/.test(req.params.movieId) || !Number.isSafeInteger(Number(req.params.movieId)) || Number(req.params.movieId) < 1) {
       throw new ApiError(400, 'INVALID_MOVIE_ID', 'movieId는 양의 정수여야 합니다.');

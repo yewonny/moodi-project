@@ -79,6 +79,18 @@ export function createTmdbClient({
     getMovie: (id) => request(`/movie/${id}`, { language: 'ko-KR', region: 'KR' }),
     getMovieKeywords: (id) => request(`/movie/${id}/keywords`),
     getMovieWatchProviders: (id) => request(`/movie/${id}/watch/providers`),
+    getWatchProviderCatalog: () => request('/watch/providers/movie', { watch_region: 'KR', language: 'ko-KR' }),
+    discoverMovies: (params = {}) => request('/discover/movie', {
+      language: 'ko-KR',
+      region: 'KR',
+      include_adult: false,
+      ...params,
+    }),
+    getSimilarMovies: (id, page = 1) => request(`/movie/${id}/similar`, {
+      language: 'ko-KR',
+      region: 'KR',
+      page,
+    }),
   };
 }
 

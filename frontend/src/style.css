@@ -422,3 +422,8 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--pink); outline-
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; }
 }
+.async-message { padding: 32px 0; color: #8c827e; text-align: center; }
+.image-preload { display: none; }
+.recommendation-logic { margin: -12px 0 20px; color: #969194; font-size: 11px; line-height: 1.6; }
+.mood-match { display: grid; gap: 3px; margin: 0 0 9px; color: #c2b7ba; font-size: 10px; line-height: 1.5; }
+.mood-match strong { color: #ff9bab; font-size: 10px; }
