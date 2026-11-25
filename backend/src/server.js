@@ -1,3 +1,4 @@
+
 import dotenv from 'dotenv';
 import { fileURLToPath } from 'node:url';
 
@@ -8,6 +9,7 @@ const { app } = await import('./app.js');
 
 const port = Number(process.env.PORT) || 3001;
 
-app.listen(port, '127.0.0.1', () => {
-  console.log(`Backend server listening on http://localhost:${port}`);
+app.listen(port, '0.0.0.0', () => {
+  console.log(`Backend server listening on port ${port}`);
 });
+
