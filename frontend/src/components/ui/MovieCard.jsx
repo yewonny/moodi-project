@@ -6,7 +6,7 @@ import Icon from './Icons';
 export default function MovieCard({ movie, rank }) {
   const { savedIds, toggleSaved } = useApp();
   const [imageFailed, setImageFailed] = useState(false);
-  const saved = savedIds.includes(movie.id);
+  const saved = savedIds.some((id) => Number(id) === Number(movie.id));
   return <article className="movie-card">
     <Link to={`/movies/${movie.id}`} className="movie-poster-link" aria-label={`${movie.title} 상세 보기`}>
       <div className="movie-poster" style={{ backgroundImage: movie.poster && !imageFailed ? `linear-gradient(180deg, transparent 50%, #1119), url(${movie.poster})` : undefined }}>

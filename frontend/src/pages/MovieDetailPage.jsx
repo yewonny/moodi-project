@@ -18,7 +18,7 @@ export default function MovieDetailPage() {
   useEffect(() => { let active = true; setLoading(true); setError(''); Promise.all([movieApi.detail(movieId), movieApi.similar(movieId).catch(() => ({ results: [] }))]).then(([detail, related]) => { if (active) { setMovie(toMovie(detail)); setSimilar((related.results || []).map(toMovie)); } }).catch((reason) => active && setError(reason.message)).finally(() => active && setLoading(false)); return () => { active = false; }; }, [movieId]);
   if (loading) return <main className="page-container async-message">영화 상세 정보를 불러오고 있어요…</main>;
   if (error || !movie) return <main className="page-container not-found"><h1>{error || '영화를 찾을 수 없어요'}</h1><Button to="/results">추천 결과로</Button></main>;
-  const saved = savedIds.includes(movie.id);
+  const saved = savedIds.some((id) => Number(id) === Number(movie.id));
   const backdrop = movie.backdrop || movie.poster;
   return <main className="detail-page">
     <section className="detail-hero" style={{ backgroundImage: backdrop && !posterFailed ? `linear-gradient(90deg, #151315 8%, #151315e8 42%, #15131555 100%), linear-gradient(0deg, #151315 0%, transparent 55%), url(${backdrop})` : undefined }}>
